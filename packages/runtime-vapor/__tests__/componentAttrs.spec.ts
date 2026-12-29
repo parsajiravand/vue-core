@@ -450,18 +450,19 @@ describe('attribute fallthrough', () => {
 
     const fallback = template('<div>fallback</div>', 1)
     const teleported = template('<div>teleported</div>')
-    const { component: Child } = define(() =>
-      createIf(
-        () => (show.value ? 0 : 1),
-        i =>
-          i === 0
-            ? createComponent(VaporTeleport, () => ({ to: target }), {
-                default: () => teleported(),
-              })
-            : fallback(),
-        VaporIfFlags.CHAIN,
-      ),
-    )
+    const { component: Child } = define({
+      setup: () =>
+        createIf(
+          () => (show.value ? 0 : 1),
+          i =>
+            i === 0
+              ? createComponent(VaporTeleport, () => ({ to: target }), {
+                  default: () => teleported(),
+                })
+              : fallback(),
+          VaporIfFlags.CHAIN,
+        ),
+    })
 
     const { host } = define(() =>
       createComponent(Child, () => ({ class: 'parent' })),
@@ -3730,6 +3731,56 @@ describe('attribute fallthrough', () => {
         [],
       )
       expect(seen).toEqual([expected])
+    },
+  )
+
+  test.each([
+    [
+      'a teleport',
+      `<teleport to="#attrs-target"><p v-bind="$attrs">t</p></teleport>`,
+      '<p class="c">t</p>',
+    ],
+    [
+      'a teleport branch',
+      `<teleport v-if="data.open" to="#attrs-target"><p v-bind="$attrs">t</p></teleport>
+      <div v-else />`,
+      '<p class="c">t</p>',
+    ],
+    ['a slot outlet', `<slot v-bind="$attrs" />`, '<i>c</i>'],
+    [
+      'a multi-root branch',
+      `<template v-if="data.open"><p>{{ $attrs.class }}</p><p /></template>
+      <div v-else />`,
+      '<p>c</p><p></p>',
+    ],
+  ])(
+    'should not warn when %s at the root reads $attrs',
+    async (_, root, expected) => {
+      const target = document.createElement('div')
+      target.id = 'attrs-target'
+      document.body.appendChild(target)
+      const data = ref({ open: true })
+      const Child = compile(`<template>${root}</template>`, data)
+      const Parent = compile(
+        `<template>
+          <components.Child class="c" v-slot="p"><i>{{ p.class }}</i></components.Child>
+        </template>`,
+        data,
+        { Child },
+      )
+
+      try {
+        const { host } = define(Parent).render()
+        data.value.open = false
+        await nextTick()
+        data.value.open = true
+        await nextTick()
+
+        expect(stripAnchors(host.innerHTML + target.innerHTML)).toBe(expected)
+        expect('Extraneous non-props attributes').not.toHaveBeenWarned()
+      } finally {
+        target.remove()
+      }
     },
   )
 })

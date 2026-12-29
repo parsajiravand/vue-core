@@ -2437,7 +2437,7 @@ export function applyFallthroughAttrs(
         )
       scope ? scope.run(run) : run()
     }
-  } else if (__DEV__) {
+  } else if (__DEV__ && !owner.accessedAttrs) {
     if (
       Object.keys(resolveFallthroughAttrs(owner)).length &&
       (hasSlotOutlet ||
@@ -2446,8 +2446,8 @@ export function applyFallthroughAttrs(
           isArray(frag.nodes) &&
           frag.nodes.some(child => !(child instanceof Comment))) ||
         (isTeleportEnabled && containsTeleportFragment(block)) ||
-        (!owner.accessedAttrs &&
-          (block instanceof Text || (isArray(block) && block.length))))
+        block instanceof Text ||
+        (isArray(block) && block.length))
     ) {
       warnExtraneousAttributes(owner.attrs)
     }
