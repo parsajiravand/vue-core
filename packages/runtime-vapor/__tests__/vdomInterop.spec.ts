@@ -6707,6 +6707,59 @@ describe('vdomInterop', () => {
       expect(html()).toBe('<div>foo</div><!--async component-->')
     })
 
+    test('render vapor async component with vdom slots', async () => {
+      let childSlots: any
+      const VdomChild = defineComponent({
+        props: ['msg'],
+        setup(props, { slots }) {
+          childSlots = slots
+          return () =>
+            h('div', [
+              props.msg,
+              renderSlot(slots, 'default', { msg: props.msg }),
+            ])
+        },
+      })
+      const VaporAsyncChild = defineVaporAsyncComponent({
+        loader: () => {
+          return new Promise(r => {
+            setTimeout(() => {
+              r(VdomChild as any)
+            }, duration)
+          })
+        },
+      })
+
+      const msg = ref('foo')
+      const { html } = define({
+        setup() {
+          return () =>
+            h(
+              VaporAsyncChild as any,
+              { msg: msg.value },
+              { default: (props: any) => h('span', props.msg) },
+            )
+        },
+      }).render()
+
+      await new Promise(r => setTimeout(r, duration))
+      await nextTick()
+      expect(html()).toBe(
+        '<div>foo<span>foo</span></div><!--async component-->',
+      )
+      // only the passed slots are own keys, like vdom slots
+      const own = (key: string) =>
+        Object.prototype.hasOwnProperty.call(childSlots, key)
+      expect(own('default')).toBe(true)
+      expect(own('toString')).toBe(false)
+
+      msg.value = 'bar'
+      await nextTick()
+      expect(html()).toBe(
+        '<div>bar<span>bar</span></div><!--async component-->',
+      )
+    })
+
     describe('vdom async component slots', () => {
       const VdomChild = defineComponent({
         setup(_, { slots }) {

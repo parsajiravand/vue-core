@@ -1278,6 +1278,12 @@ const vaporSlotPropsProxyHandler: ProxyHandler<
 // getSlot already gives each name and owner a stable function. Cache its
 // VDOM adapter there so that replacing the slot also releases the adapter.
 function getVDOMSlot(target: RawSlots, key: string): Slot | undefined {
+  // vdom slots handed on unchanged (an async wrapper's inner) already render
+  // vnodes
+  const vdomSlots = (target as any)[interopSlotsKey] as ShallowRef<Slots>
+  const vdomSlot =
+    vdomSlots && hasOwn(vdomSlots.value, key) && vdomSlots.value[key]
+  if (vdomSlot) return vdomSlot
   const slot = getSlot(target, key) as (VaporSlot & { vdom?: Slot }) | undefined
   if (!slot) return
   if (slot.vdom) return slot.vdom
