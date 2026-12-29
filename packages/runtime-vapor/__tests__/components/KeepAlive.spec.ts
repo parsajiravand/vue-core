@@ -6418,6 +6418,68 @@ describe('VaporKeepAlive', () => {
       ])
       expect(logs.vapor).toEqual(logs.vdom)
     })
+
+    // a leave hook that calls done() at once ends the leave while the switch
+    // is still removing the branch
+    const syncLeave = (max = '') => `<template>
+      <Transition mode="out-in" :css="false" @leave="(el, done) => done()">
+        <KeepAlive${max}>
+          <components.A v-if="data.v === 'a'" />
+          <components.B v-else />
+        </KeepAlive>
+      </Transition>
+    </template>`
+    const switchAtOnce = async (data: any) => {
+      for (const v of ['b', 'a']) {
+        data.value.v = v
+        await nextTick()
+      }
+    }
+
+    test('deactivates the branch that left before activating the next one when the leave ends at once', async () => {
+      const logs = {} as Record<'vdom' | 'vapor', string[]>
+      const { vdom, vapor } = await renderParity(
+        { A: tab('a'), B: tab('b'), App: syncLeave() },
+        makeData,
+        async (data, _root, mode) => {
+          await switchAtOnce(data)
+          logs[mode] = data.value.calls.slice()
+        },
+      )
+      expect(logs.vdom).toEqual([
+        'mounted:a',
+        'activated:a',
+        'deactivated:a',
+        'mounted:b',
+        'activated:b',
+        'deactivated:b',
+        'activated:a',
+      ])
+      expect(logs.vapor).toEqual(logs.vdom)
+      expect(stripAnchors(vapor.after)).toBe(stripAnchors(vdom.after))
+    })
+
+    test('deactivates a pruned branch before unmounting it when the leave ends at once', async () => {
+      const logs = {} as Record<'vdom' | 'vapor', string[]>
+      await renderParity(
+        { A: tab('a'), B: tab('b'), App: syncLeave(' :max="1"') },
+        makeData,
+        async (data, _root, mode) => {
+          await switchAtOnce(data)
+          logs[mode] = data.value.calls.slice()
+        },
+      )
+      for (const log of [logs.vdom, logs.vapor]) {
+        expect(log.indexOf('deactivated:a')).toBeLessThan(
+          log.indexOf('unmounted:a'),
+        )
+      }
+      // the pruned branch unmounts after the next one's setup in vapor
+      // (cache pruning waits for the render), so compare the other hooks
+      const kept = (log: string[]) =>
+        log.filter(s => !s.startsWith('unmounted'))
+      expect(kept(logs.vapor)).toEqual(kept(logs.vdom))
+    })
   })
 })
 

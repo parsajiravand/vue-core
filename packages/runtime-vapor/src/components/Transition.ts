@@ -2,6 +2,7 @@ import {
   type BaseTransitionProps,
   ErrorCodes,
   type GenericComponentInstance,
+  type SchedulerJob,
   type SuspenseBoundary,
   type TransitionElement,
   type TransitionHooks,
@@ -19,6 +20,7 @@ import {
   isKeepAlive,
   isTemplateNode,
   leaveCbKey,
+  queueJob,
   queuePostFlushCb,
   queuePostRenderEffect,
   resolveTransitionProps,
@@ -932,7 +934,16 @@ function removeBranchWithLeaveImpl(
   }
   let own: DynamicFragment['pending']
   let awaitOwn: ((cb: () => void) => boolean) | undefined
+  let removing = false
   const afterLeave = () => {
+    // A leave that ends while the branch is still being removed resumes in a
+    // job, as vdom does, so its hooks run before the next branch's
+    if (removing) {
+      const job: SchedulerJob = () => afterLeave()
+      job.i = instance
+      queueJob(job)
+      return
+    }
     const current = frag.pending === own
     if (current) frag.__vf &= ~LEAVING
     if (state.leavingFrag === frag) state.leavingFrag = undefined
@@ -998,7 +1009,12 @@ function removeBranchWithLeaveImpl(
       }
       state.awaitLeave = awaitOwn
     }
-    remove(frag.nodes, parent)
+    removing = true
+    try {
+      remove(frag.nodes, parent)
+    } finally {
+      removing = false
+    }
     if (emptySlotRoot) frag.ctx.slotBoundary!.markDirty()
     return true
   }

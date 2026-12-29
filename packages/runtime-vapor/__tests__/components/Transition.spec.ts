@@ -5056,6 +5056,63 @@ describe('out-in: a branch rendered from the leave', () => {
       ),
     ).toEqual({ vdom: ['boom'], vapor: ['boom'] })
   })
+
+  // a leave hook that calls done() at once ends the leave while the switch is
+  // still removing the branch: like vdom, the next branch enters after it
+  const leaveAtOnce: Record<string, Record<string, string>> = {
+    elements: {
+      App: outIn(`
+        <div v-if="data.a" class="a">a</div>
+        <div v-else class="b">b</div>`),
+    },
+    components: {
+      A: `<template><div class="a">a</div></template>`,
+      B: `<template><div class="b">b</div></template>`,
+      App: outIn(`
+        <components.A v-if="data.a" />
+        <components.B v-else />`),
+    },
+    'a keyed element': {
+      App: outIn(`
+        <div :key="data.a" :class="data.a ? 'a' : 'b'">
+          {{ data.a ? 'a' : 'b' }}
+        </div>`),
+    },
+  }
+  test.each(Object.keys(leaveAtOnce))(
+    'a leave that ends at once finishes before the next branch enters, %s',
+    async name => {
+      const logs: Record<string, string[]> = {}
+      await renderParity(
+        leaveAtOnce[name],
+        () => {
+          const data: any = ref({
+            a: true,
+            log: [] as string[],
+            be: (el: Element) => data.value.log.push('be:' + el.className),
+            l: (el: Element, done: () => void) => {
+              data.value.log.push('l:' + el.className)
+              done()
+            },
+            al: (el: Element) => data.value.log.push('al:' + el.className),
+          })
+          return data
+        },
+        async (data, root, mode) => {
+          const log: string[] = (logs[mode] = [])
+          for (const a of [false, true]) {
+            data.value.a = a
+            await nextTick()
+            log.push(
+              `${root.textContent!.trim()} | ${data.value.log.splice(0)}`,
+            )
+          }
+        },
+      )
+      expect(logs.vdom).toEqual(['b | l:a,al:a,be:b', 'a | l:b,al:b,be:a'])
+      expect(logs.vapor).toEqual(logs.vdom)
+    },
+  )
 })
 
 describe('out-in branch resumed from afterLeave holding a slot outlet', () => {
