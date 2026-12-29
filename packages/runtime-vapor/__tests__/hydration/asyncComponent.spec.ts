@@ -2184,4 +2184,84 @@ describe('Vapor Mode hydration', () => {
       app.unmount()
     },
   )
+
+  // like vdom, which reports it from the wrapper's setup before hydrating
+  test('reports a loader error during hydration to the error handler', async () => {
+    const data = ref({})
+    const code = '<div><components.AsyncComp /></div>'
+    const inner = '<button>ready</button>'
+    const html = await VueServerRenderer.renderToString(
+      runtimeDom.createSSRApp(
+        compileVaporComponent(
+          code,
+          data,
+          {
+            AsyncComp: defineAsyncComponent(() =>
+              Promise.resolve(compileVaporComponent(inner, data, {}, true)),
+            ),
+          },
+          true,
+        ),
+      ),
+    )
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.appendChild(container)
+    const error = new Error('failed to fetch chunk')
+    const app = createVaporSSRApp(
+      compileVaporComponent(code, data, {
+        AsyncComp: defineVaporAsyncComponent(() => Promise.reject(error)),
+      }),
+    )
+    const errorHandler = vi.fn()
+    app.config.errorHandler = errorHandler
+    app.mount(container)
+    await new Promise(r => setTimeout(r))
+    expect(errorHandler).toHaveBeenCalledTimes(1)
+    expect(errorHandler.mock.calls[0][0]).toBe(error)
+    expect(errorHandler.mock.calls[0][2]).toBe('async component loader')
+    // the server-rendered content stays, as in vdom
+    expect(container.querySelector('button')!.textContent).toBe('ready')
+    app.unmount()
+  })
+
+  test('does not report a loader error of a wrapper unmounted during hydration', async () => {
+    const data = ref({ show: true })
+    const code = '<div><components.AsyncComp v-if="data.show" /></div>'
+    const inner = '<button>ready</button>'
+    const html = await VueServerRenderer.renderToString(
+      runtimeDom.createSSRApp(
+        compileVaporComponent(
+          code,
+          data,
+          {
+            AsyncComp: defineAsyncComponent(() =>
+              Promise.resolve(compileVaporComponent(inner, data, {}, true)),
+            ),
+          },
+          true,
+        ),
+      ),
+    )
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.appendChild(container)
+    let reject!: (err: Error) => void
+    const app = createVaporSSRApp(
+      compileVaporComponent(code, data, {
+        AsyncComp: defineVaporAsyncComponent(
+          () => new Promise((_, r) => (reject = r)),
+        ),
+      }),
+    )
+    const errorHandler = vi.fn()
+    app.config.errorHandler = errorHandler
+    app.mount(container)
+    data.value.show = false
+    await nextTick()
+    reject(new Error('failed to fetch chunk'))
+    await new Promise(r => setTimeout(r))
+    expect(errorHandler).not.toHaveBeenCalled()
+    app.unmount()
+  })
 })

@@ -152,6 +152,13 @@ export function defineVaporAsyncComponent<T extends VaporComponent>(
                 }
               })),
           false,
+          err => {
+            if (instance.isUnmounted) {
+              setPendingRequest(null)
+            } else {
+              onLoaderError(err, instance)
+            }
+          },
         )
       const suspense = __FEATURE_SUSPENSE__ && suspensible && instance.suspense
       if (suspense && !getResolvedComp()) {

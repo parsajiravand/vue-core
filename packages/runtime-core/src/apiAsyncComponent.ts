@@ -331,6 +331,9 @@ export function performAsyncHydrate(
   // subtree, so hydrating on top of it would mismatch. Vapor props flow
   // reactively and need no such guard.
   skipIfUpdated: boolean,
+  // vapor: setup, which reports a loader error in vdom, runs only after the
+  // load, so the error is reported here
+  onError?: (err: Error) => void,
 ): void {
   const wasConnected = el.isConnected
   let patched = false
@@ -371,6 +374,6 @@ export function performAsyncHydrate(
   if (getResolvedComp()) {
     doHydrate()
   } else {
-    load().then(() => !instance.isUnmounted && doHydrate())
+    load().then(() => !instance.isUnmounted && doHydrate(), onError)
   }
 }
